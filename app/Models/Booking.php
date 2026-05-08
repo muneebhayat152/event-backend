@@ -9,7 +9,10 @@ class Booking extends Model
     protected $fillable = [
         'user_id',
         'event_id',
-        'seats_booked'
+        'seats_booked',
+        'status',
+        'admin_approved_by',
+        'super_admin_approved_by',
     ];
 
     // ✅ RELATION WITH USER

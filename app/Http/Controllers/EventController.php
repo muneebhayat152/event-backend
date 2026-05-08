@@ -4,13 +4,21 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use App\Models\Event;
+use Illuminate\Support\Facades\Auth;
 
 class EventController extends Controller
 {
     // Get All Events
     public function index()
     {
-        $events = Event::latest()->paginate(10);
+        $user = Auth::guard('sanctum')->user();
+        $eventsQuery = Event::query();
+
+        if (!$user || !$user->isAdmin()) {
+            $eventsQuery->where('status', 'approved');
+        }
+
+        $events = $eventsQuery->latest()->paginate(10);
 
         return response()->json([
             'message' => 'All events fetched successfully',
@@ -21,7 +29,14 @@ class EventController extends Controller
     // Get Single Event
     public function show(int $id)
     {
-        $event = Event::find($id);
+        $user = Auth::guard('sanctum')->user();
+        $eventQuery = Event::query();
+
+        if (!$user || !$user->isAdmin()) {
+            $eventQuery->where('status', 'approved');
+        }
+
+        $event = $eventQuery->find($id);
 
         if (!$event) {
             return response()->json([
@@ -39,10 +54,19 @@ class EventController extends Controller
     public function search(Request $request)
     {
         $query = $request->query('q');
+        $user = Auth::guard('sanctum')->user();
 
-        $events = Event::where('title', 'LIKE', "%$query%")
-            ->orWhere('category', 'LIKE', "%$query%")
-            ->orWhere('location', 'LIKE', "%$query%")
+        $eventsQuery = Event::query();
+        if (!$user || !$user->isAdmin()) {
+            $eventsQuery->where('status', 'approved');
+        }
+
+        $events = $eventsQuery
+            ->where(function ($builder) use ($query) {
+                $builder->where('title', 'LIKE', "%$query%")
+                    ->orWhere('category', 'LIKE', "%$query%")
+                    ->orWhere('location', 'LIKE', "%$query%");
+            })
             ->get();
 
         return response()->json([
@@ -54,7 +78,15 @@ class EventController extends Controller
     // 🎯 FILTER BY CATEGORY
     public function filterByCategory(string $category)
     {
-        $events = Event::where('category', $category)->get();
+        $user = Auth::guard('sanctum')->user();
+        $eventsQuery = Event::query();
+
+        if (!$user || !$user->isAdmin()) {
+            $eventsQuery->where('status', 'approved');
+        }
+
+        $events = $eventsQuery->where('category', $category)
+            ->get();
 
         return response()->json([
             'message' => 'Filtered events',
@@ -65,7 +97,14 @@ class EventController extends Controller
     // 📅 UPCOMING EVENTS
     public function upcoming()
     {
-        $events = Event::where('event_date', '>=', now()->toDateString())
+        $user = Auth::guard('sanctum')->user();
+        $eventsQuery = Event::query();
+
+        if (!$user || !$user->isAdmin()) {
+            $eventsQuery->where('status', 'approved');
+        }
+
+        $events = $eventsQuery->where('event_date', '>=', now()->toDateString())
             ->orderBy('event_date', 'asc')
             ->get();
 
@@ -85,8 +124,12 @@ class EventController extends Controller
             'location' => 'required',
             'event_date' => 'required|date',
             'event_time' => 'required',
-            'total_seats' => 'required|integer'
+            'total_seats' => 'required|integer|min:1',
         ]);
+
+        $creator = $request->user();
+        $status = $creator && $creator->isSuperAdmin() ? 'approved' : 'pending_super_admin';
+        $approvedBy = $status === 'approved' ? $creator->id : null;
 
         $event = Event::create([
             'title' => $request->title,
@@ -97,6 +140,8 @@ class EventController extends Controller
             'event_time' => $request->event_time,
             'total_seats' => $request->total_seats,
             'available_seats' => $request->total_seats,
+            'status' => $status,
+            'approved_by' => $approvedBy,
         ]);
 
         return response()->json([
@@ -116,7 +161,18 @@ class EventController extends Controller
             ], 404);
         }
 
-        $event->update($request->all());
+        $validated = $request->validate([
+            'title' => 'sometimes|required|string',
+            'description' => 'sometimes|required|string',
+            'category' => 'sometimes|required|string',
+            'location' => 'sometimes|required|string',
+            'event_date' => 'sometimes|required|date',
+            'event_time' => 'sometimes|required',
+            'total_seats' => 'sometimes|required|integer|min:1',
+            'available_seats' => 'sometimes|required|integer|min:0',
+        ]);
+
+        $event->update($validated);
 
         return response()->json([
             'message' => 'Event updated successfully',

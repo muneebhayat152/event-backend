@@ -21,7 +21,8 @@ class AuthController extends Controller
             'name' => $request->name,
             'email' => $request->email,
             'password' => Hash::make($request->password),
-            'role' => 'user', // ✅ FIX: default role
+            'is_admin' => false,
+            'role' => 'user',
         ]);
 
         // ✅ FIX: Auto login after register (PRO UX)

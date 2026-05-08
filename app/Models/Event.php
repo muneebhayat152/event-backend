@@ -18,6 +18,7 @@ class Event extends Model
         'event_time',
         'total_seats',
         'available_seats',
-        'image'
+        'status',
+        'approved_by',
     ];
 }
