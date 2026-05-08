@@ -177,6 +177,45 @@ class FinalRolesApprovalQaTest extends TestCase
         $this->assertSame(100, (int) $event->available_seats);
     }
 
+    public function test_rejecting_approved_booking_restores_seats(): void
+    {
+        $customer = $this->makeUser('user', 'rejectrestore@qa.test');
+        $admin = $this->makeUser('admin', 'rejectrestoreadmin@qa.test');
+        $superAdmin = $this->makeUser('super_admin', 'rejectrestoresuper@qa.test');
+
+        $event = Event::create([
+            'title' => 'Reject Restore Event',
+            'description' => 'Test reject restores seats',
+            'category' => 'Qa',
+            'location' => 'Lahore',
+            'event_date' => now()->addDays(2)->toDateString(),
+            'event_time' => '10:00:00',
+            'total_seats' => 80,
+            'available_seats' => 80,
+            'status' => 'approved',
+            'approved_by' => $superAdmin->id,
+        ]);
+
+        Sanctum::actingAs($customer);
+        $this->postJson('/api/book', [
+            'event_id' => $event->id,
+            'seats' => 12,
+        ])->assertOk();
+
+        $booking = Booking::where('user_id', $customer->id)->firstOrFail();
+
+        Sanctum::actingAs($admin);
+        $this->patchJson("/api/admin/booking/{$booking->id}/approve")->assertOk();
+        $event->refresh();
+        $this->assertSame(68, (int) $event->available_seats);
+
+        $this->patchJson("/api/admin/booking/{$booking->id}/reject")->assertOk();
+        $event->refresh();
+        $this->assertSame(80, (int) $event->available_seats);
+        $booking->refresh();
+        $this->assertSame('rejected', $booking->status);
+    }
+
     public function test_deleting_user_restores_only_approved_booking_seats(): void
     {
         $customer = $this->makeUser('user', 'deletecustomer@qa.test');

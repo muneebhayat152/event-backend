@@ -126,13 +126,14 @@ class AdminController extends Controller
 
         DB::transaction(function () use ($user) {
             $approvedBookings = Booking::where('user_id', $user->id)
-                ->where('status', 'approved')
+                ->whereRaw('LOWER(TRIM(COALESCE(status, ""))) = ?', ['approved'])
+                ->lockForUpdate()
                 ->get();
 
             foreach ($approvedBookings as $booking) {
                 $event = Event::where('id', $booking->event_id)->lockForUpdate()->first();
                 if ($event) {
-                    $event->available_seats += $booking->seats_booked;
+                    $event->available_seats += (int) $booking->seats_booked;
                     $event->save();
                 }
             }
@@ -355,8 +356,21 @@ class AdminController extends Controller
     {
         $this->ensureBookingApprovalColumns();
         $booking = Booking::findOrFail($id);
-        $booking->status = 'rejected';
-        $booking->save();
+
+        DB::transaction(function () use ($booking) {
+            $locked = Booking::where('id', $booking->id)->lockForUpdate()->firstOrFail();
+            if ($locked->status === 'approved') {
+                $event = Event::where('id', $locked->event_id)->lockForUpdate()->first();
+                if ($event) {
+                    $event->available_seats += $locked->seats_booked;
+                    $event->save();
+                }
+            }
+            $locked->status = 'rejected';
+            $locked->save();
+        });
+
+        $booking->refresh();
 
         $this->logAction('reject_booking', 'booking', $booking->id, "Rejected booking #{$booking->id}");
 
