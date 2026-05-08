@@ -9,18 +9,30 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('bookings', function (Blueprint $table) {
-            $table->string('status')->default('pending_admin')->after('seats_booked');
-            $table->foreignId('admin_approved_by')->nullable()->after('status')->constrained('users')->nullOnDelete();
-            $table->foreignId('super_admin_approved_by')->nullable()->after('admin_approved_by')->constrained('users')->nullOnDelete();
+            if (!Schema::hasColumn('bookings', 'status')) {
+                $table->string('status')->default('pending_admin')->after('seats_booked');
+            }
+            if (!Schema::hasColumn('bookings', 'admin_approved_by')) {
+                $table->foreignId('admin_approved_by')->nullable()->after('status')->constrained('users')->nullOnDelete();
+            }
+            if (!Schema::hasColumn('bookings', 'super_admin_approved_by')) {
+                $table->foreignId('super_admin_approved_by')->nullable()->after('admin_approved_by')->constrained('users')->nullOnDelete();
+            }
         });
     }
 
     public function down(): void
     {
         Schema::table('bookings', function (Blueprint $table) {
-            $table->dropConstrainedForeignId('super_admin_approved_by');
-            $table->dropConstrainedForeignId('admin_approved_by');
-            $table->dropColumn('status');
+            if (Schema::hasColumn('bookings', 'super_admin_approved_by')) {
+                $table->dropConstrainedForeignId('super_admin_approved_by');
+            }
+            if (Schema::hasColumn('bookings', 'admin_approved_by')) {
+                $table->dropConstrainedForeignId('admin_approved_by');
+            }
+            if (Schema::hasColumn('bookings', 'status')) {
+                $table->dropColumn('status');
+            }
         });
     }
 };
