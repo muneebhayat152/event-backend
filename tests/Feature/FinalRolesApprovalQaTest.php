@@ -176,5 +176,50 @@ class FinalRolesApprovalQaTest extends TestCase
         $this->assertNull($booking->super_admin_approved_by);
         $this->assertSame(100, (int) $event->available_seats);
     }
+
+    public function test_deleting_user_restores_only_approved_booking_seats(): void
+    {
+        $customer = $this->makeUser('user', 'deletecustomer@qa.test');
+        $superAdmin = $this->makeUser('super_admin', 'deletesuper@qa.test');
+
+        $event = Event::create([
+            'title' => 'Restore Seats Event',
+            'description' => 'Restore seats on user delete',
+            'category' => 'Qa',
+            'location' => 'Lahore',
+            'event_date' => now()->addDays(2)->toDateString(),
+            'event_time' => '16:00:00',
+            'total_seats' => 200,
+            'available_seats' => 150,
+            'status' => 'approved',
+            'approved_by' => $superAdmin->id,
+        ]);
+
+        Booking::create([
+            'user_id' => $customer->id,
+            'event_id' => $event->id,
+            'seats_booked' => 30,
+            'status' => 'approved',
+            'admin_approved_by' => null,
+            'super_admin_approved_by' => $superAdmin->id,
+        ]);
+
+        Booking::create([
+            'user_id' => $customer->id,
+            'event_id' => $event->id,
+            'seats_booked' => 20,
+            'status' => 'rejected',
+            'admin_approved_by' => null,
+            'super_admin_approved_by' => null,
+        ]);
+
+        Sanctum::actingAs($superAdmin);
+        $this->deleteJson("/api/admin/user/{$customer->id}")->assertOk();
+
+        $event->refresh();
+        $this->assertSame(180, (int) $event->available_seats);
+        $this->assertDatabaseMissing('users', ['id' => $customer->id]);
+        $this->assertDatabaseMissing('bookings', ['user_id' => $customer->id]);
+    }
 }
 

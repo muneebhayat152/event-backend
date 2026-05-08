@@ -114,6 +114,7 @@ class AdminController extends Controller
 
     public function deleteUser($id)
     {
+        $this->ensureBookingApprovalColumns();
         $user = User::findOrFail($id);
 
         if ($user->id === Auth::id()) {
@@ -123,7 +124,22 @@ class AdminController extends Controller
             ], 400);
         }
 
-        $user->delete();
+        DB::transaction(function () use ($user) {
+            $approvedBookings = Booking::where('user_id', $user->id)
+                ->where('status', 'approved')
+                ->get();
+
+            foreach ($approvedBookings as $booking) {
+                $event = Event::where('id', $booking->event_id)->lockForUpdate()->first();
+                if ($event) {
+                    $event->available_seats += $booking->seats_booked;
+                    $event->save();
+                }
+            }
+
+            $user->delete();
+        });
+
         $this->logAction('delete_user', 'user', $user->id, "Deleted user {$user->email}");
 
         return response()->json([
