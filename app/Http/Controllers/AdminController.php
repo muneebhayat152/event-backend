@@ -290,11 +290,42 @@ class AdminController extends Controller
             $message = $result['message'];
             $this->logAction('approve_booking_super_admin', 'booking', $booking->id, "Super admin approved booking #{$booking->id}");
         } else {
-            $booking->status = 'pending_super_admin';
-            $booking->admin_approved_by = $actor->id;
-            $booking->save();
-            $message = 'Booking forwarded to super admin';
-            $this->logAction('approve_booking_admin', 'booking', $booking->id, "Admin sent booking #{$booking->id} for super admin approval");
+            $result = DB::transaction(function () use ($booking, $actor) {
+                $lockedBooking = Booking::where('id', $booking->id)->lockForUpdate()->firstOrFail();
+                $event = Event::where('id', $lockedBooking->event_id)->lockForUpdate()->first();
+
+                if (!$event) {
+                    abort(400, 'Event not found for this booking');
+                }
+
+                if ($lockedBooking->status === 'approved') {
+                    return [
+                        'booking' => $lockedBooking,
+                        'message' => 'Booking is already approved',
+                    ];
+                }
+
+                $availableSeats = $event->available_seats ?? $event->total_seats;
+                if ($availableSeats < $lockedBooking->seats_booked) {
+                    abort(400, 'Not enough seats available for approval');
+                }
+
+                $lockedBooking->status = 'approved';
+                $lockedBooking->admin_approved_by = $actor->id;
+                $lockedBooking->save();
+
+                $event->available_seats = $availableSeats - $lockedBooking->seats_booked;
+                $event->save();
+
+                return [
+                    'booking' => $lockedBooking,
+                    'message' => 'Booking approved by admin',
+                ];
+            });
+
+            $booking = $result['booking'];
+            $message = $result['message'];
+            $this->logAction('approve_booking_admin', 'booking', $booking->id, "Admin approved booking #{$booking->id}");
         }
 
         return response()->json([

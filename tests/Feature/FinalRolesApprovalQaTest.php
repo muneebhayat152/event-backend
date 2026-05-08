@@ -42,7 +42,7 @@ class FinalRolesApprovalQaTest extends TestCase
         $this->deleteJson("/api/admin/user/{$user->id}")->assertOk();
     }
 
-    public function test_two_stage_booking_approval_flow_works_end_to_end(): void
+    public function test_admin_can_finalize_booking_even_when_super_admin_exists(): void
     {
         $customer = $this->makeUser('user', 'customer@qa.test');
         $admin = $this->makeUser('admin', 'admin2@qa.test');
@@ -74,8 +74,10 @@ class FinalRolesApprovalQaTest extends TestCase
         $this->patchJson("/api/admin/booking/{$booking->id}/approve")->assertOk();
 
         $booking->refresh();
-        $this->assertSame('pending_super_admin', $booking->status);
+        $event->refresh();
+        $this->assertSame('approved', $booking->status);
         $this->assertSame($admin->id, $booking->admin_approved_by);
+        $this->assertSame(95, (int) $event->available_seats);
 
         Sanctum::actingAs($superAdmin);
         $this->patchJson("/api/admin/booking/{$booking->id}/approve")->assertOk();
@@ -83,7 +85,7 @@ class FinalRolesApprovalQaTest extends TestCase
         $booking->refresh();
         $event->refresh();
         $this->assertSame('approved', $booking->status);
-        $this->assertSame($superAdmin->id, $booking->super_admin_approved_by);
+        $this->assertNull($booking->super_admin_approved_by);
         $this->assertSame(95, (int) $event->available_seats);
     }
 
@@ -131,6 +133,48 @@ class FinalRolesApprovalQaTest extends TestCase
         $eventFromApi = collect($eventsResponse)->firstWhere('id', $event->id);
         $this->assertNotNull($eventFromApi);
         $this->assertSame(700, (int) $eventFromApi['available_seats']);
+    }
+
+    public function test_admin_can_finalize_booking_when_no_super_admin_exists(): void
+    {
+        $customer = $this->makeUser('user', 'nosupercustomer@qa.test');
+        $admin = $this->makeUser('admin', 'nosuperadmin@qa.test');
+
+        $event = Event::create([
+            'title' => 'No Super Admin Event',
+            'description' => 'Fallback approval event',
+            'category' => 'Qa',
+            'location' => 'Lahore',
+            'event_date' => now()->addDays(3)->toDateString(),
+            'event_time' => '12:00:00',
+            'total_seats' => 120,
+            'available_seats' => 120,
+            'status' => 'approved',
+            'approved_by' => null,
+        ]);
+
+        Sanctum::actingAs($customer);
+        $this->postJson('/api/book', [
+            'event_id' => $event->id,
+            'seats' => 20,
+        ])->assertOk();
+
+        $booking = Booking::where('user_id', $customer->id)->where('event_id', $event->id)->firstOrFail();
+        $this->assertSame('pending_admin', $booking->status);
+
+        Sanctum::actingAs($admin);
+        $this->patchJson("/api/admin/booking/{$booking->id}/approve")
+            ->assertOk()
+            ->assertJsonFragment([
+                'message' => 'Booking approved by admin',
+            ]);
+
+        $booking->refresh();
+        $event->refresh();
+        $this->assertSame('approved', $booking->status);
+        $this->assertSame($admin->id, $booking->admin_approved_by);
+        $this->assertNull($booking->super_admin_approved_by);
+        $this->assertSame(100, (int) $event->available_seats);
     }
 }
 
